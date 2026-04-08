@@ -1,0 +1,198 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  AGENT
+}
+
+enum BotTone {
+  FORMAL
+  FRIENDLY
+  COMMERCIAL
+}
+
+enum ConversationStatus {
+  OPEN
+  WAITING_HUMAN
+  CLOSED
+}
+
+enum Channel {
+  WIDGET
+  EMAIL
+  WHATSAPP
+}
+
+enum MessageRole {
+  USER
+  AI
+  HUMAN
+}
+
+enum DocumentType {
+  FAQ
+  TEXT
+  PDF
+}
+
+enum EventType {
+  CONVERSATION_STARTED
+  MESSAGE_SENT
+  HANDOFF
+  RESOLVED
+}
+
+enum Plan {
+  FREE
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+model Company {
+  id           String    @id @default(cuid())
+  name         String
+  industry     String    @default("General")
+  widgetToken  String    @unique @default(cuid())
+  botName      String    @default("Assistant")
+  botTone      BotTone   @default(FRIENDLY)
+  language     String    @default("it")
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+
+  users         User[]
+  chatbots      Chatbot[]
+  conversations Conversation[]
+  documents     KnowledgeDocument[]
+  events        AnalyticsEvent[]
+  auditLogs     AuditLog[]
+  subscription  Subscription?
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  password  String
+  companyId String
+  role      Role     @default(AGENT)
+  createdAt DateTime @default(now())
+
+  company              Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  auditLogs            AuditLog[]
+  passwordResetTokens  PasswordResetToken[]
+}
+
+model Chatbot {
+  id           String   @id @default(cuid())
+  companyId    String
+  systemPrompt String   @default("")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model Conversation {
+  id        String             @id @default(cuid())
+  companyId String
+  status    ConversationStatus @default(OPEN)
+  channel   Channel            @default(WIDGET)
+  visitorId String
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  messages Message[]
+}
+
+model Message {
+  id             String      @id @default(cuid())
+  conversationId String
+  role           MessageRole
+  content        String
+  createdAt      DateTime    @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
+
+model KnowledgeDocument {
+  id        String       @id @default(cuid())
+  companyId String
+  title     String
+  content   String
+  type      DocumentType @default(TEXT)
+  createdAt DateTime     @default(now())
+
+  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  embedding DocumentEmbedding?
+}
+
+model DocumentEmbedding {
+  id         String  @id @default(cuid())
+  documentId String  @unique
+  embedding  String? // JSON array of floats stored as string for compatibility
+
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+model AnalyticsEvent {
+  id        String    @id @default(cuid())
+  companyId String
+  type      EventType
+  metadata  Json      @default("{}")
+  createdAt DateTime  @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  companyId String
+  userId    String?
+  action    String
+  target    String?
+  metadata  Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id])
+  user    User?   @relation(fields: [userId], references: [id])
+
+  @@index([companyId, createdAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  token     String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model Subscription {
+  id                   String    @id @default(cuid())
+  companyId            String    @unique
+  plan                 Plan      @default(FREE)
+  stripeCustomerId     String?   @unique
+  stripeSubscriptionId String?   @unique
+  stripePriceId        String?
+  status               String    @default("active")
+  currentPeriodEnd     DateTime?
+  messagesUsed         Int       @default(0)
+  messagesLimit        Int       @default(100)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id])
+}
